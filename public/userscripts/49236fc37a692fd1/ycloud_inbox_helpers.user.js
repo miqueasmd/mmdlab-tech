@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YCloud: ayudas para la bandeja (MMD Lab)
 // @namespace    https://mmdlab.tech/
-// @version      0.5.4
+// @version      0.5.5
 // @description  Vínculos cliente-vendedor que se pulsan, búsqueda por palabras o número y chats en espera en color en la bandeja de YCloud. Solo lee: no escribe nada.
 // @match        https://www.ycloud.com/console/*
 // @run-at       document-idle
@@ -47,6 +47,8 @@
  *      is marked green, amber from 15 minutes and red from 60 (WAIT), with the time since that message, only on a
  *      business number YCloud shows as connected. A number no longer connected («Desatado»: nobody can reply there),
  *      one whose connection is not shown, and anything unclear stay plain.
+ *   4. An arrow (▶) next to «Buscar» folds the strip of links and the buttons away, leaving only a small ◀ to unfold
+ *      them (the operator, 2026-12-03). Each browser keeps its choice (localStorage); Alt+B and Alt+V work folded too.
  * It only reads and shows: it never writes to YCloud, never puts text in the console's boxes and never sends anything
  *   (the operator, 2026-11-11: «solo búsqueda y lectura, que no escriba ni modifique nada»; messages and templates go
  *   the usual way). Version 0.4.0 had replies with variables that went into the text box; they are gone.
@@ -308,9 +310,23 @@
     return { tenant, active: Boolean(tenant && allowed[tenant]), epoch: changed ? state.epoch + 1 : state.epoch, changed };
   }
 
+  function foldView(folded) {
+    // the arrow that folds the helper's strip and buttons away (the operator, 2026-12-03: «la típica flechita o
+    // triángulo para que se despliegue o se esconda»): folded, only ◀ is left, to unfold
+    return folded
+      ? { text: '◀', title: 'Mostrar las ayudas (vínculos y Buscar). Alt+B y Alt+V funcionan igual.' }
+      : { text: '▶', title: 'Ocultar las ayudas' };
+  }
+
+  function readFolded(getStorage) {
+    // the last choice in this browser; a private window or blocked storage (even reaching it can throw) starts unfolded
+    try { return getStorage().getItem(FOLDED) === '1'; } catch (e) { return false; }
+  }
+  const FOLDED = 'mmd-bar-folded';
+
   const helpers = { plain, e164, splitNumbers, hasAllWords, searchPlan, searchContacts, waitState, pickContact, contactRecords,
     contactCard, accountConversations, countFromPage, noRowsMessage, makeSearchRuns, makeTyping, rowConversation, tenantStep,
-    INCONCLUSIVE };
+    foldView, readFolded, FOLDED, INCONCLUSIVE };
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; return; }   // node tests
   if (window.__mmdYcloudHelpers) return;                                                        // once per page
   window.__mmdYcloudHelpers = helpers;
@@ -528,6 +544,10 @@
       background:#222;color:#fff;font:13px system-ui,sans-serif;border-radius:8px;padding:8px 12px;
       box-shadow:0 4px 16px rgba(0,0,0,.25)}
     #mmd-bar[hidden],#mmd-links[hidden],#mmd-toast[hidden]{display:none}
+    #mmd-bar .mmd-buttons>#mmd-fold{background:#fff;color:#602DED;border:1px solid #602DED;padding:8px 10px}
+    #mmd-bar.mmd-folded #mmd-links,#mmd-bar.mmd-folded .mmd-buttons>button:not(#mmd-fold){display:none}
+    #mmd-bar.mmd-folded #mmd-fold{opacity:.55;padding:6px 8px}
+    #mmd-bar.mmd-folded #mmd-fold:hover{opacity:1}
     #mmd-panel{position:fixed;right:24px;bottom:80px;z-index:2147483000;width:380px;max-width:calc(100vw - 32px);
       max-height:60vh;overflow:auto;background:#fff;border:1px solid #ddd;border-radius:10px;
       box-shadow:0 6px 24px rgba(0,0,0,.2);font:13px system-ui,sans-serif;color:#222;padding:10px}
@@ -951,6 +971,22 @@
     strip.hidden = true;
     const buttons = document.createElement('div');
     buttons.className = 'mmd-buttons';
+    const fold = document.createElement('button');
+    fold.type = 'button';
+    fold.id = 'mmd-fold';
+    const setFolded = (folded) => {
+      bar.classList.toggle('mmd-folded', folded);
+      const v = foldView(folded);
+      fold.textContent = v.text;
+      fold.title = v.title;
+      fold.setAttribute('aria-expanded', String(!folded));
+    };
+    fold.addEventListener('click', () => {
+      const folded = !bar.classList.contains('mmd-folded');
+      setFolded(folded);
+      try { localStorage.setItem(FOLDED, folded ? '1' : '0'); } catch (e) { /* not kept: fine */ }
+    });
+    buttons.appendChild(fold);
     [['🔎 Buscar', wordSearch, 'Alt+B']].forEach(([label, fn, key]) => {
       const b = document.createElement('button');
       b.type = 'button';
@@ -960,6 +996,7 @@
       buttons.appendChild(b);
     });
     bar.append(strip, buttons);
+    setFolded(readFolded(() => localStorage));                      // as this browser left it
     bar.hidden = true;                                              // shown by the loop below, in a listed account's inbox
     document.body.appendChild(bar);
 
