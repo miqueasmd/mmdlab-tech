@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YCloud: ayudas para la bandeja (MMD Lab)
 // @namespace    https://mmdlab.tech/
-// @version      0.5.5
+// @version      0.5.6
 // @description  Vínculos cliente-vendedor que se pulsan, búsqueda por palabras o número y chats en espera en color en la bandeja de YCloud. Solo lee: no escribe nada.
 // @match        https://www.ycloud.com/console/*
 // @run-at       document-idle
@@ -274,10 +274,15 @@
   const isConversation = (v) => Boolean(v && typeof v === 'object' && v.id && v.contactId && v.inbox && v.contact
     && 'lastActivityAt' in v);
 
+  // How far down a list row the walk looks for its conversation. 2026-12-11: YCloud wrapped each row in a context menu
+  // (pin and the like), which moved the conversation from about 3 levels down to 12; 0.5.5 stopped at 6 and marked
+  // nothing. 16 leaves room for one more wrapper.
+  const ROW_DEPTH = 16;
+
   function rowConversation(el) {
-    // the conversation a list row was drawn from, only when it is unambiguous: among the conversations a few levels
-    // down the row's two copies, exactly one id whose contact's name or number is in the row's text (a stale copy of
-    // a recycled row carries another contact, which the row does not show)
+    // the conversation a list row was drawn from, only when it is unambiguous: among the conversations up to
+    // ROW_DEPTH levels down the row's two copies, exactly one id whose contact's name or number is in the row's text (a
+    // stale copy of a recycled row carries another contact, which the row does not show)
     const text = (el && el.innerText) || '';
     const digits = text.replace(/\D/g, '');
     const shown = (c) => {
@@ -289,7 +294,7 @@
     };
     const found = new Map();
     for (const start of copiesOf(el)) {
-      for (let n = start, depth = 0; n && depth < 6; n = n.child, depth++) {
+      for (let n = start, depth = 0; n && depth < ROW_DEPTH; n = n.child, depth++) {
         const p = n.memoizedProps;
         if (!p || typeof p !== 'object') continue;
         for (const v of Object.values(p)) {
